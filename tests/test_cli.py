@@ -3,6 +3,7 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import sys
 import tempfile
 import threading
 import time
@@ -45,29 +46,36 @@ class CliTest(unittest.TestCase):
     def test_parser_accepts_new_sync_commands(self) -> None:
         runner = CliRunner()
         help_paths = [
-            ["today", "--help"],
-            ["date", "--help"],
-            ["day", "--help"],
-            ["yesterday", "--help"],
-            ["sync", "hevy", "--help"],
-            ["sync", "suunto", "--help"],
-            ["sync", "vitalsync", "--help"],
-            ["sync", "withings", "--help"],
-            ["sync", "all", "--help"],
-            ["import", "hevy", "--help"],
-            ["auth", "withings", "--help"],
-            ["auth", "withings", "auth-url", "--help"],
-            ["auth", "hevy", "--help"],
-            ["auth", "vitalsync", "register-client", "--help"],
-            ["auth", "vitalsync", "refresh-token", "--help"],
+            [],
+            ["today"],
+            ["date"],
+            ["day"],
+            ["yesterday"],
+            ["sync", "hevy"],
+            ["sync", "suunto"],
+            ["sync", "vitalsync"],
+            ["sync", "withings"],
+            ["sync", "all"],
+            ["import", "hevy"],
+            ["auth", "withings"],
+            ["auth", "withings", "auth-url"],
+            ["auth", "hevy"],
+            ["auth", "vitalsync", "register-client"],
+            ["auth", "vitalsync", "refresh-token"],
         ]
 
-        for args in help_paths:
-            with self.subTest(args=args):
-                result = runner.invoke(app, args)
-                self.assertEqual(result.exit_code, 0, result.output)
+        with tempfile.TemporaryDirectory() as temp_dir:
+            config_args = ["--config", str(Path(temp_dir) / "missing.toml")]
 
-        self.assertIn("--backfill-since", runner.invoke(app, ["sync", "withings", "--help"]).output)
+            for args in help_paths:
+                for flag in ("-h", "--help"):
+                    with self.subTest(args=args, flag=flag):
+                        result = runner.invoke(app, [*config_args, *args, flag])
+                        self.assertEqual(result.exit_code, 0, result.output)
+                        self.assertIn("Usage:", result.output)
+
+            result = runner.invoke(app, [*config_args, "sync", "withings", "--help"])
+            self.assertIn("--backfill-since", result.output)
 
     def test_parser_rejects_removed_alias_commands(self) -> None:
         runner = CliRunner()
@@ -334,7 +342,8 @@ class CliTest(unittest.TestCase):
             self.assertIn("    walk  withings:1 / 1.00 km / 30 min", output)
             self.assertFalse(context_path.exists())
 
-    def test_ingest_day_does_not_sync_missing_sources(self) -> None:
+    def test_reports_prompt_for_first_sync_without_rendering(self) -> None:
+        runner = CliRunner()
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
             data_dir = root / "app-data"
@@ -343,24 +352,19 @@ class CliTest(unittest.TestCase):
                 (f'[app]\ndata_dir = "{data_dir}"\n\n' '[context.activity]\nworkout = "hevy"\n'),
                 encoding="utf-8",
             )
+            write_auth_state(data_dir, "withings", {"access_token": "access"})
 
-            stdout = io.StringIO()
-            with (
-                patch_manifest_sync(withings) as withings_sync,
-                contextlib.redirect_stdout(stdout),
-            ):
-                exit_code = main(
-                    [
-                        "--config",
-                        str(config_path),
-                        "day",
-                        "2026-05-29",
-                    ]
-                )
+            with mock.patch("ingest.cli._sync_all") as sync_all:
+                for args in (["today"], ["day", "2026-05-29", "--markdown"], ["yesterday"]):
+                    with self.subTest(args=args):
+                        result = runner.invoke(app, ["--config", str(config_path), *args])
+                        self.assertEqual(result.exit_code, 1, result.output)
+                        self.assertIn("Run `ingest sync all` first.", result.stderr)
+                        self.assertNotIn("context warning", result.stderr)
+                        self.assertEqual(result.stdout, "")
 
-            self.assertEqual(exit_code, 0)
-            withings_sync.assert_not_called()
-            self.assertIn("No primary activities found", stdout.getvalue())
+            sync_all.assert_not_called()
+            self.assertFalse((data_dir / "generated/daily_context.md").exists())
 
     def test_ingest_day_uses_hevy_activity_without_withings_workout(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -531,7 +535,7 @@ class CliTest(unittest.TestCase):
                 (
                     f'[app]\ndata_dir = "{data_dir}"\n\n'
                     "[plugin.hevy]\n\n"
-                    "[plugin.suunto]\nenabled = true\n\n"
+                    f"[plugin.suunto]\nenabled = true\ncommand = {json.dumps(sys.executable)}\n\n"
                     "[plugin.vitalsync]\nenabled = false\n\n"
                     "[plugin.withings]\n"
                 ),
@@ -758,7 +762,8 @@ data_dir = "{data_dir}"
             root = Path(temp_dir)
             config_path = root / "ingest.toml"
             config_path.write_text(
-                f'[app]\ndata_dir = "{root / "app-data"}"\n\n[plugin.suunto]\nenabled = true\n',
+                f'[app]\ndata_dir = "{root / "app-data"}"\n\n'
+                f"[plugin.suunto]\nenabled = true\ncommand = {json.dumps(sys.executable)}\n",
                 encoding="utf-8",
             )
             config = load_config(config_path)
@@ -792,13 +797,17 @@ data_dir = "{data_dir}"
             )
             write_auth_state(data_dir, "withings", {"access_token": "access"})
 
+            def sync_withings(_config):
+                withings_path.write_text("date,type,value\n", encoding="utf-8")
+                return [withings_path]
+
             stdout = io.StringIO()
             with (
                 mock.patch(
                     "ingest.cli._local_today",
                     return_value=__import__("datetime").date(2026, 5, 29),
                 ),
-                patch_manifest_sync(withings, return_value=[withings_path]) as withings_sync,
+                patch_manifest_sync(withings, side_effect=sync_withings) as withings_sync,
                 patch_manifest_sync(hevy, return_value=[hevy_path]) as hevy_sync,
                 contextlib.redirect_stdout(stdout),
             ):
@@ -957,6 +966,9 @@ data_dir = "{data_dir}"
             data_dir = root / "app-data"
             config_path = root / "ingest.toml"
             config_path.write_text(f'[app]\ndata_dir = "{data_dir}"\n', encoding="utf-8")
+            measures_path = data_dir / "withings/body_measures.csv"
+            measures_path.parent.mkdir(parents=True)
+            measures_path.write_text("date,type,value\n", encoding="utf-8")
 
             stdout = io.StringIO()
             with contextlib.redirect_stdout(stdout):
@@ -974,6 +986,9 @@ data_dir = "{data_dir}"
             data_dir = root / "app-data"
             config_path = root / "ingest.toml"
             config_path.write_text(f'[app]\ndata_dir = "{data_dir}"\n', encoding="utf-8")
+            measures_path = data_dir / "withings/body_measures.csv"
+            measures_path.parent.mkdir(parents=True)
+            measures_path.write_text("date,type,value\n", encoding="utf-8")
 
             stdout = io.StringIO()
             with (

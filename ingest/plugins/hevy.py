@@ -524,5 +524,5 @@ def _async_playwright() -> Any:
     try:
         from playwright.async_api import async_playwright
     except ImportError as exc:
-        raise SystemExit("Missing dependency: run `poetry install` to install Playwright.") from exc
+        raise SystemExit("Missing dependency: run `uv sync --locked` to install Playwright.") from exc
     return async_playwright

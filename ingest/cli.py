@@ -13,12 +13,16 @@ from ingest.config import AppConfig, load_config
 from ingest.context import (
     build_daily_state,
     generate_daily_context,
+    has_local_report_data,
     render_daily_terminal_context,
 )
 from ingest.plugins import PluginCliRegistry, PluginManifest, PluginSyncScope, load_plugin, load_repository_plugins
 from ingest.sync_scope import build_plugin_sync_scope
 
-app = typer.Typer(help="Collect and render personal data for AI-assisted self-review.")
+app = typer.Typer(
+    help="Collect and render personal data for AI-assisted self-review.",
+    context_settings={"help_option_names": ["-h", "--help"]},
+)
 sync_app = typer.Typer(help="Run daily incremental sync.")
 import_app = typer.Typer(help="Import exported source data.")
 auth_app = typer.Typer(help="Authentication helper commands.")
@@ -37,7 +41,7 @@ def _root(
         help="Path to config file. Defaults to XDG_CONFIG_HOME/ingest/config.toml.",
     ),
 ) -> None:
-    ctx.obj = load_config(config)
+    ctx.obj = config
 
 
 @app.command()
@@ -49,7 +53,7 @@ def today(
     config = _config(ctx)
     target = _local_today(config)
     _sync_for_daily_context(config, sync)
-    raise typer.Exit(_print_daily_context(config, target) if markdown else _print_daily_terminal_context(config, target))
+    _print_report(config, target, markdown=markdown)
 
 
 @app.command("date")
@@ -63,9 +67,7 @@ def report_date(
     config = _config(ctx)
     target = _date_arg(target_date)
     _sync_for_daily_context(config, sync)
-    raise typer.Exit(
-        _print_daily_context(config, target) if markdown else _print_daily_terminal_context(config, target)
-    )
+    _print_report(config, target, markdown=markdown)
 
 
 @app.command()
@@ -77,7 +79,7 @@ def yesterday(
     config = _config(ctx)
     _sync_for_daily_context(config, sync)
     target = _local_today(config) - timedelta(days=1)
-    raise typer.Exit(_print_daily_context(config, target) if markdown else _print_daily_terminal_context(config, target))
+    _print_report(config, target, markdown=markdown)
 
 
 @sync_app.command("all")
@@ -101,7 +103,10 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def _config(ctx: typer.Context) -> AppConfig:
-    return ctx.obj
+    root = ctx.find_root()
+    if not isinstance(root.obj, AppConfig):
+        root.obj = load_config(root.obj)
+    return root.obj
 
 
 def _date_arg(value: str) -> date:
@@ -235,15 +240,15 @@ def _print_paths(paths: list[Path]) -> None:
         print(path)
 
 
-def _print_daily_context(config: AppConfig, target: date) -> int:
-    path = generate_daily_context(config, target)
-    print(path.read_text(encoding="utf-8"), end="")
-    return 0
+def _print_report(config: AppConfig, target: date, *, markdown: bool) -> None:
+    if not has_local_report_data(config):
+        raise click_exceptions.ClickException("No local report data yet. Run `ingest sync all` first.")
 
-
-def _print_daily_terminal_context(config: AppConfig, target: date) -> int:
-    render_daily_terminal_context(build_daily_state(config, target), ui=config.ui)
-    return 0
+    if markdown:
+        path = generate_daily_context(config, target)
+        print(path.read_text(encoding="utf-8"), end="")
+    else:
+        render_daily_terminal_context(build_daily_state(config, target), ui=config.ui)
 
 
 def _register_plugin_cli() -> None:

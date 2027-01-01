@@ -581,6 +581,23 @@ def render_daily_terminal_context(
     )
 
 
+def has_local_report_data(config: AppConfig) -> bool:
+    report_inputs = (
+        config.hevy.workouts_csv,
+        config.hevy.sets_csv,
+        config.suunto.workouts_csv,
+        config.vitalsync.steps_csv,
+        config.vitalsync.sleep_csv,
+        config.vitalsync.blood_pressure_csv,
+        config.vitalsync.waist_circumference_csv,
+        config.withings.workouts_csv,
+        config.withings.measures_csv,
+        config.withings.activity_csv,
+        config.withings.sleep_csv,
+    )
+    return any(path.is_file() for path in report_inputs)
+
+
 def build_daily_state(config: AppConfig, target_date: date) -> DailyState:
     warnings: list[str] = []
     activity_source = _context_source(config, ("activity",), warnings)

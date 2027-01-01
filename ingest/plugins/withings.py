@@ -1563,5 +1563,5 @@ def _requests() -> Any:
     try:
         import requests
     except ImportError as exc:
-        raise SystemExit("Missing dependency: run `poetry install`.") from exc
+        raise SystemExit("Missing dependency: run `uv sync --locked`.") from exc
     return requests
