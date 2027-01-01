@@ -125,7 +125,7 @@ ingest --help
 
 This makes `ingest` available outside the checkout. If your shell cannot find it, run `uv tool update-shell` and open a new shell.
 Before running a report or sync, [create and edit your local config](#files).
-Run `ingest sync all` before your first report.
+Set up at least one [data source](#commands), then run `ingest sync all` before your first report.
 
 For Hevy browser login and sync, install [Google Chrome](https://www.google.com/chrome/) if it is missing.
 

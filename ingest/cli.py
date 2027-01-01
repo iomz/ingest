@@ -242,7 +242,9 @@ def _print_paths(paths: list[Path]) -> None:
 
 def _print_report(config: AppConfig, target: date, *, markdown: bool) -> None:
     if not has_local_report_data(config):
-        raise click_exceptions.ClickException("No local report data yet. Run `ingest sync all` first.")
+        raise click_exceptions.ClickException(
+            "No local report data yet. Run `ingest sync all` first. Set up source authentication if needed."
+        )
 
     if markdown:
         path = generate_daily_context(config, target)
