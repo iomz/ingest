@@ -114,6 +114,21 @@ History coverage is reported with training load:
 
 TSS is activity-agnostic and appears with distance and duration under Workout, not under primary activity type. Report-date and rolling values sum TSS from configured load-source workouts. TSS uses same weekly columns. Fewer than three TSS-bearing workouts show `Baseline forming`; fewer than 42 days of available TSS history show `Training load history limited`.
 
+## Installation
+
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/), then install the CLI from the ingest checkout:
+
+```sh
+uv tool install .
+ingest --help
+```
+
+This makes `ingest` available outside the checkout. If your shell cannot find it, run `uv tool update-shell` and open a new shell.
+Before running a report or sync, [create and edit your local config](#files).
+Set up at least one [data source](#commands), then run `ingest sync all` before your first report.
+
+For Hevy browser login and sync, install [Google Chrome](https://www.google.com/chrome/) if it is missing.
+
 ## Commands
 
 Primary daily workflow:
@@ -281,28 +296,28 @@ Those belong to the assistant/review layer.
 
 ## Development
 
-Install dependencies:
+Install runtime and development dependencies:
 
 ```sh
-poetry install
+uv sync --locked
 ```
 
-Run CLI from Poetry:
+Run the CLI:
 
 ```sh
-poetry run ingest --help
-poetry run ingest today
-poetry run ingest day 2026-05-29
+uv run --locked ingest --help
+uv run --locked ingest today
+uv run --locked ingest day 2026-05-29
 ```
 
 Run tests:
 
 ```sh
-poetry run pytest
+uv run --locked pytest
 ```
 
 Build package:
 
 ```sh
-poetry build
+uv build
 ```
